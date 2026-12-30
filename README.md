@@ -7,7 +7,7 @@ A decompiled project of Hyper Launcher version 4.2.4-Mars.
 - Project: Hyper Launcher
 - Version: 4.2.4-Mars
 - Format: Apktool-decompiled APK
-- Archive: "base_src.zip"
+- Archive: `base_src.zip`
 
 ## Contents
 
