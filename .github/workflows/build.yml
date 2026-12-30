@@ -48,7 +48,117 @@ jobs:
         run: |
           unzip -q base_src.zip -d extracted
           test -f extracted/base_src/apktool.yml
+name: Rebuild and Sign Hyper Launcher
 
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'base_src.zip'
+      - 'framework/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Install Apktool 2.11.1
+        run: |
+          wget -O apktool.jar \
+            https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+
+      - name: Install Apktool framework
+        run: |
+          mkdir -p "$HOME/.local/share/apktool/framework"
+          cp framework/1.apk \
+            "$HOME/.local/share/apktool/framework/1.apk"
+
+      - name: Extract project
+        run: |
+          unzip -q base_src.zip -d extracted
+          test -f extracted/base_src/apktool.yml
+
+      - name: Rebuild APK
+        run: |
+          java -jar apktool.jar b extracted/base_src \
+            -o unsigned.apk
+      - name: Add missing resource attributes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("extracted/base_src/res/values/attrs.xml")
+          s = p.read_text()
+
+          attrs = """
+              <attr name="state_liftable" format="boolean" />
+              <attr name="state_lifted" format="boolean" />
+              <attr name="state_dragged" format="boolean" />
+              <attr name="state_swiped" format="boolean" />
+              <attr name="state_with_icon" format="boolean" />
+              <attr name="widthChange" format="fraction" />
+          """
+
+          s = s.replace("</resources>", attrs + "\n</resources>")
+          p.write_text(s)
+          PY
+      
+      - name: Align APK
+        run: |
+          zipalign -f -p 4 unsigned.apk aligned.apk
+
+      - name: Sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 -d > signing.jks
+
+          apksigner sign \
+            --ks signing.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out HyperLauncher-signed.apk \
+            aligned.apk
+
+      - name: Verify signature
+        run: |
+          apksigner verify --verbose --print-certs \
+            HyperLauncher-signed.apk
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperLauncher-signed
+          path: HyperLauncher-signed.apk
+          retention-days: 14
+
+      
       - name: Rebuild APK
         run: |
           java -jar apktool.jar b extracted/base_src \
